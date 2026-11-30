@@ -77,6 +77,30 @@ namespace FigurinePort
             return null;
         }
 
+        /// <summary>
+        /// 这个角色所有赝品变体的缺件标签（去重）——鉴定面板不管真身真假都列同一套候选，
+        /// 避免「真身正品就没有缺件选项」；真身仍由 CorrectLabels 判定。
+        /// </summary>
+        public static List<string> AllDefects(string id)
+        {
+            var res = new List<string>();
+            try
+            {
+                if (string.IsNullOrEmpty(id)) return res;
+                if (!FakeData.Defects.TryGetValue(ShortId(id), out var variants) || variants == null) return res;
+                foreach (var arr in variants)
+                {
+                    if (arr == null) continue;
+                    foreach (var s in arr)
+                    {
+                        if (!string.IsNullOrEmpty(s) && !res.Contains(s)) res.Add(s);
+                    }
+                }
+            }
+            catch (System.Exception __ex) { Safe.Warn("FigurineFake.AllDefects", __ex); }
+            return res;
+        }
+
         /// <summary>把物品变成赝品：打 tag、降值；若该 id 有 _fakeN 贴图则换图。</summary>
         public static bool MakeFake(GameItem item, string id, int variant)
         {

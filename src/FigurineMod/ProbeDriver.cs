@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace FigurinePort
 {
-    /// <summary>F7 手办商店；F8 状态；F9 生成第一件手办。</summary>
+    /// <summary>开发构建：F7 手办商店；F8 立绘调整；F9 生成第一件手办。发布构建不注册 F7/F8。</summary>
     public class ProbeDriver : MonoBehaviour
     {
         private const string WinId = "figurine.shop";
@@ -16,8 +16,8 @@ namespace FigurinePort
 
         /// <summary>
         /// 调试键开关（2026-11-05）：**默认关闭**，玩家按 F 键没有任何效果。
-        /// 打开方式二选一：① 放空文件 `Mods\PixelFigurines\调试.txt`；② ModData 里 `figurine_debug=1`。
-        /// 带 5 秒缓存，避免每帧读盘。
+        /// 打开方式：ModData 里 `figurine_debug=1`。
+        /// 1.2.9 起不再检测 `调试.txt`（避免 files 能力），带 5 秒缓存。
         /// </summary>
         private static bool DebugOn()
         {
@@ -25,9 +25,7 @@ namespace FigurinePort
             {
                 if (Time.realtimeSinceStartup - _dbgAt < 5f) return _dbgOn;
                 _dbgAt = Time.realtimeSinceStartup;
-                try { if (ModData.Get("figurine_debug") == "1") { _dbgOn = true; return true; } } catch { }
-                var dir = System.IO.Path.GetDirectoryName(typeof(ProbeDriver).Assembly.Location);
-                _dbgOn = !string.IsNullOrEmpty(dir) && System.IO.File.Exists(System.IO.Path.Combine(dir, "调试.txt"));
+                _dbgOn = ModData.Get("figurine_debug") == "1";
             }
             catch { _dbgOn = false; }
             return _dbgOn;
@@ -37,14 +35,17 @@ namespace FigurinePort
         {
             try
             {
+#if DEBUG
                 if (Input.GetKeyDown(KeyCode.F7)) ShopUI.Toggle();
+                if (Input.GetKeyDown(KeyCode.F8)) CustomerPortraitConfigUI.Open();   // 独立面板：F8 开关
+#endif
 
                 // 调试键总闸：**只包住按键**，不能把下面的 Tick 一起跳过
                 // （2026-11-05 事故：这里原本直接 return，导致 Haizi/CustomerSellers/Doro/BoxAnimation
                 //   的定时器全停 → 海子不送礼、盲盒动画卡死且残留到主菜单）
                 if (DebugOn())
                 {
-                    if (Input.GetKeyDown(KeyCode.F8)) { Dump(); }
+                    if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.F8)) { Dump(); }
                     if (Input.GetKeyDown(KeyCode.F9))
                     {
                         if (Input.GetKey(KeyCode.LeftShift)) WarehouseTakeSelfTest();   // Shift+F9：仓库取出实测
@@ -67,6 +68,8 @@ namespace FigurinePort
                 FigurineAppraisal.Tick();
                 Doro.Tick();
                 BoxAnimation.Tick();
+                CustomerPortraitUI.Tick();
+
             }
             catch (System.Exception __ex) { Safe.Warn("ProbeDriver.cs:29", __ex); }
         }
@@ -119,6 +122,7 @@ namespace FigurinePort
 
                 if (_page > 0) b.AddButton("上一页", () => OpenPage(_page - 1), "prev");
                 if (_page < pages - 1) b.AddButton("下一页", () => OpenPage(_page + 1), "next");
+                b.AddButton("鉴定手册", () => { try { CustomUIManager.Instance.CloseWindow(WinId); PaperBookRegistry.Open("figurine.gs:figurine_manual"); } catch (System.Exception __ex) { Safe.Warn("ProbeDriver.Manual", __ex); } _open = false; }, "manual");
                 b.AddButton("关闭", () => { try { CustomUIManager.Instance.CloseWindow(WinId); } catch (System.Exception __ex) { Safe.Warn("ProbeDriver.cs:80", __ex); } _open = false; }, "close");
                 b.Show();
                 _open = true;

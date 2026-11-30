@@ -1,30 +1,25 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Reflection;
 using UnityEngine;
 
 namespace FigurinePort
 {
     /// <summary>
-    /// 托盘立绘的**按需加载**。
+    /// 托盘立绘的**按需解码**。
     ///
-    /// 背景：0.8.0-beta 的托盘图是原尺寸（1254×1254 / 1024×1536 …），98 张共 41 MB。
-    /// 正式版框架的 `ModLoader` 会把 `Textures\Items\` 下**每张 PNG 在启动时全部解码成
-    /// RGBA32 不压缩纹理**（15412 万像素 ≈ 588 MB 常驻，实测 WorkingSet +609 MB），
-    /// 所以托盘图不能放 `Textures\` 里，而是放在模组根目录的 `Tray\`，用的时候再读。
+    /// 历史：0.8.0-beta 的托盘图是原尺寸（1254×1254 / 1024×1536 …），
+    /// 而正式版框架的 `ModLoader` 会把 `Textures\` 下每张 PNG 在启动时全部解码成
+    /// RGBA32 不压缩纹理（98 张就吃过 +600 MB 的亏），所以当年把托盘图放在 `Tray\`
+    /// 目录、用的时候再读盘，并因此声明 `files` 能力。
     ///
-    /// 目录布局：
+    /// 1.2.9 起：托盘图统一缩到 256×256，打包进 DLL 内嵌的 art.bin（见 <see cref="ArtPack"/>），
+    /// 按需取字节解码，缓存少量贴图 —— 不读本机文件，不需要 `files` 能力。
+    ///
+    /// 目录（打包前的源素材，发布包里不再带）：
     /// ```
-    /// Mods\FigurinePort\
-    ///   FigurineMod.dll
-    ///   Tray\  figurine_tray_<短id>.png
-    ///          figurine_tray_<短id>_fakeN.png
-    ///   Textures\Items\  ← 只放物品贴图（小图）
+    /// 手办MOD\资源  ← tools\pack_art.ps1 读这里的 Tray 素材
     /// ```
-    ///
-    /// 缓存：最多同时留住 <see cref="CacheSize"/> 张，超出就按「最久没用且不是当前这张」淘汰并销毁纹理。
-    /// 现在放大镜一次只显示一张，所以常驻内存 = 一张 ~6 MB。
+    /// 运行时 key 仍是 `figurine_tray_<短id>` / `figurine_tray_<短id>_fakeN`。
     /// </summary>
     internal static class TrayArt
     {
@@ -32,67 +27,9 @@ namespace FigurinePort
 
         private static readonly Dictionary<string, Sprite> _cache = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         private static readonly List<string> _order = new List<string>();
-        private static readonly HashSet<string> _missingLogged = new HashSet<string>();
-        private static string _dir;
+        private static readonly HashSet<string> _missingLogged = new HashSet<string>(StringComparer.Ordinal);
 
-        /// <summary>托盘图目录：`<模组目录>\Tray`。</summary>
-        public static string Dir
-        {
-            get
-            {
-                if (_dir != null) return _dir;
-                _dir = ResolveDir();
-                return _dir;
-            }
-        }
-
-        private static string ResolveDir()
-        {
-            try
-            {
-                var mods = ModLoader.Mods;
-                if (mods != null)
-                {
-                    foreach (var m in mods)
-                    {
-                        if (m == null || m.Manifest == null || m.Manifest.ID != "figurine.gs") continue;
-                        if (!string.IsNullOrEmpty(m.FolderPath)) return Path.Combine(m.FolderPath, "Tray");
-                    }
-                }
-            }
-            catch (System.Exception __ex) { Safe.Warn("TrayArt.cs:63", __ex); }
-            try
-            {
-                var asm = Assembly.GetExecutingAssembly();
-                if (asm != null && !string.IsNullOrEmpty(asm.Location))
-                    return Path.Combine(Path.GetDirectoryName(asm.Location), "Tray");
-            }
-            catch (System.Exception __ex) { Safe.Warn("TrayArt.cs:70", __ex); }
-            return "Tray";
-        }
-
-        /// <summary>取托盘图；没有这张文件返回 null（调用方自己决定回落到什么）。</summary>
-        /// <summary>
-        /// 托盘图路径，按 IP 分目录：
-        /// ```
-        /// Tray\Genshin\     原神（含 Genshin\Fake\ 赝品）
-        /// Tray\StarRail\    星穹铁道
-        /// Tray\Zzz\         绝区零
-        /// ```
-        /// </summary>
-        private static string PathOf(string key)
-        {
-            if (string.IsNullOrEmpty(key)) return null;
-            bool fake = key.IndexOf("_fake", StringComparison.Ordinal) >= 0;
-            string sub;
-            if (key.StartsWith("figurine_tray_sr_", StringComparison.Ordinal)) sub = "StarRail";
-            else if (key.StartsWith("figurine_tray_zzz_", StringComparison.Ordinal)) sub = "Zzz";
-            else sub = "Genshin";
-
-            string dir = Path.Combine(Dir, sub);
-            if (fake) dir = Path.Combine(dir, "Fake");
-            return Path.Combine(dir, key + ".png");
-        }
+        /// <summary>取托盘图；没有这张资源返回 null（调用方自己决定回落到什么）。</summary>
         public static Sprite Get(string key)
         {
             if (string.IsNullOrEmpty(key)) return null;
@@ -113,35 +50,22 @@ namespace FigurinePort
             return sp;
         }
 
-        /// <summary>文件是否在（不加载）。</summary>
+        /// <summary>资源是否在（不解码）。</summary>
         public static bool Exists(string key)
         {
-            try { var pth = PathOf(key); return pth != null && File.Exists(pth); }
-            catch { return false; }
+            return ArtPack.Has(key);
         }
 
-        /// <summary>目录里的托盘图张数（自检用）。</summary>
-        /// <summary>托盘图里赝品（Fake\ 目录下）的数量，用于自检。</summary>
-        public static int FakeFileCount()
-        {
-            try
-            {
-                int n = 0;
-                foreach (var f in System.IO.Directory.GetFiles(Dir, "*.png", System.IO.SearchOption.AllDirectories))
-                    if (f.IndexOf("\\Fake\\", StringComparison.OrdinalIgnoreCase) >= 0) n++;
-                return n;
-            }
-            catch { return 0; }
-        }
-
+        /// <summary>内嵌立绘总数（自检用）。</summary>
         public static int FileCount()
         {
-            try
-            {
-                // 按 IP 分了子目录（Genshin / StarRail / Zzz + 各自 Fake），所以递归数
-                return System.IO.Directory.GetFiles(Dir, "*.png", System.IO.SearchOption.AllDirectories).Length;
-            }
-            catch { return 0; }
+            return ArtPack.Count;
+        }
+
+        /// <summary>内嵌赝品立绘数量（自检用）。</summary>
+        public static int FakeFileCount()
+        {
+            return ArtPack.FakeCount;
         }
 
         public static void Clear()
@@ -193,23 +117,21 @@ namespace FigurinePort
                 UnityEngine.Object.Destroy(sp);
                 if (tex != null) UnityEngine.Object.Destroy(tex);
             }
-            catch (System.Exception __ex) { Safe.Warn("TrayArt.cs:183", __ex); }
+            catch (System.Exception __ex) { Safe.Warn("TrayArt.cs:Destroy", __ex); }
         }
 
         private static Sprite Load(string key)
         {
-            string path = null;
             try
             {
-                path = PathOf(key);
-                if (!File.Exists(path))
+                var bytes = ArtPack.GetBytes(key);
+                if (bytes == null)
                 {
                     if (_missingLogged.Add(key))
-                        Debug.LogWarning(FigurineMod.LogTag + "托盘图缺失：" + path);
+                        Debug.LogWarning(FigurineMod.LogTag + "托盘图缺失：" + key);
                     return null;
                 }
 
-                var bytes = File.ReadAllBytes(path);
                 var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                 if (!tex.LoadImage(bytes))
                 {
@@ -217,7 +139,7 @@ namespace FigurinePort
                     UnityEngine.Object.Destroy(tex);
                     return null;
                 }
-                tex.filterMode = FilterMode.Point;   // 像素画，放大不要糊
+                tex.filterMode = FilterMode.Bilinear;   // 立绘是彩绘；256 缩图放大到镜片尺寸时双线性更顺眼
                 tex.wrapMode = TextureWrapMode.Clamp;
                 tex.Apply(false, false);
 
@@ -227,7 +149,7 @@ namespace FigurinePort
             }
             catch (Exception e)
             {
-                Debug.LogWarning(FigurineMod.LogTag + "托盘图加载异常：" + key + " " + e.GetType().Name + ": " + e.Message + " path=" + path);
+                Debug.LogWarning(FigurineMod.LogTag + "托盘图加载异常：" + key + " " + e.GetType().Name + ": " + e.Message);
                 return null;
             }
         }

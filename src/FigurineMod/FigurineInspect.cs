@@ -164,8 +164,13 @@ namespace FigurinePort
             var res = new List<string>();
             try
             {
-                foreach (var c in CorrectLabels(item)) res.Add(c);
-                if (!res.Contains(NoDefect)) res.Add(NoDefect);
+                // 不管真身正品还是赝品，都列同一套：正品 + 该角色的具体缺件（有数据才列）。
+                res.Add(NoDefect);
+                foreach (var c in FigurineFake.AllDefects(item.identifier))
+                {
+                    if (res.Count >= 5) break;   // 原生面板只有 5 个勾选框
+                    if (!res.Contains(c)) res.Add(c);
+                }
             }
             catch (System.Exception __ex) { Safe.Warn("FigurineInspect.Options", __ex); }
             return res;

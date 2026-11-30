@@ -1,74 +1,29 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Reflection;
 using UnityEngine;
 
 namespace FigurinePort
 {
     /// <summary>
-    /// 商店卡片的**高清图按需加载**。
+    /// 商店卡片的高清图**按需解码**。
     ///
-    /// 为什么需要：
-    ///   · 物品贴图是 48×48（3×3 占格、16px/格），商店卡片却要画到 ~205px，
-    ///     彩绘放大后糊成一片（原神那种像素画还能看，星铁立绘就不行了）；
-    ///   · 但也不能把 2048² 放进 `Textures\`——框架启动时会把每张 PNG 都解码成
-    ///     RGBA32 不压缩纹理（98 张托盘图就吃过 600 MB 的亏）。
+    /// 历史：以前把 256×256 卡片图放 `Big\` 目录、用到再读盘，因此必须声明 `files` 能力；
+    /// 1.2.9 起改成从 DLL 内嵌的 art.bin 取字节（见 <see cref="ArtPack"/>），
+    /// 不碰本机文件，也不再需要 `files` 能力。
     ///
-    /// 做法：高清卡片图放 `Mods\FigurinePort\Big\`（不在 `Textures\` 下，不会被预载），
-    /// 卡片要显示时再读这一张，LRU 缓存 <see cref="CacheSize"/> 张，超了就销毁纹理。
-    /// 现在店一页 8 张卡，缓存 12 张足够、常驻内存约 12 MB。
+    /// 缓存：只缓不淘汰（曾经用 LRU 淘汰，结果商店一页十几张卡时会销毁仍在显示中的纹理，
+    /// 卡片变成白块）。256×256 RGBA 一张约 256 KB。
     /// </summary>
     internal static class CardArt
     {
-        /// <summary>
-        /// 缓存上限。**不淘汰**已加载的图 —— 曾经用 LRU 淘汰，
-        /// 结果商店一页十几张卡时会销毁仍在显示中的纹理，卡片变成白块。
-        /// 256×256 RGBA 一张约 256 KB，93 张全载也就 ~24 MB，直接全留着。
-        /// </summary>
-        private const int CacheSize = 200;
+        /// <summary>缓存上限。276 张全载约 70 MB，正常浏览只会命中一小部分。</summary>
+        private const int CacheSize = 160;
 
         private static readonly Dictionary<string, Sprite> _cache = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         private static readonly List<string> _order = new List<string>();
-        private static readonly HashSet<string> _missing = new HashSet<string>();
-        private static string _dir;
+        private static readonly HashSet<string> _missing = new HashSet<string>(StringComparer.Ordinal);
 
-        public static string Dir
-        {
-            get
-            {
-                if (_dir != null) return _dir;
-                _dir = ResolveDir();
-                return _dir;
-            }
-        }
-
-        private static string ResolveDir()
-        {
-            try
-            {
-                var mods = ModLoader.Mods;
-                if (mods != null)
-                {
-                    foreach (var m in mods)
-                    {
-                        if (m == null || m.Manifest == null || m.Manifest.ID != "figurine.gs") continue;
-                        if (!string.IsNullOrEmpty(m.FolderPath)) return Path.Combine(m.FolderPath, "Big");
-                    }
-                }
-            }
-            catch (System.Exception __ex) { Safe.Warn("CardArt.cs:60", __ex); }
-            try
-            {
-                var asm = Assembly.GetExecutingAssembly();
-                if (asm != null && !string.IsNullOrEmpty(asm.Location))
-                    return Path.Combine(Path.GetDirectoryName(asm.Location), "Big");
-            }
-            catch (System.Exception __ex) { Safe.Warn("CardArt.cs:67", __ex); }
-            return "Big";
-        }
-
-        /// <summary>拿高清卡片图；没有这张文件返回 null（调用方自己回落小图）。</summary>
+        /// <summary>拿高清卡片图；没有这张资源返回 null（调用方自己回落小图）。</summary>
         public static Sprite Get(string key)
         {
             if (string.IsNullOrEmpty(key)) return null;
@@ -88,11 +43,21 @@ namespace FigurinePort
 
         public static int FileCount()
         {
-            try { return System.IO.Directory.GetFiles(Dir, "*.png").Length; }
-            catch { return 0; }
+            return ArtPack.Count;
         }
 
         // ───────────────────────── 内部 ─────────────────────────
+
+        /// <summary>物品 id → 内嵌立绘 key（托盘图 key）。</summary>
+        private static string TrayKeyOf(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            if (id.StartsWith("figurine_tray_", StringComparison.Ordinal)) return id;
+            if (!id.StartsWith("figurine_", StringComparison.Ordinal)) return null;
+            string rest = id.Substring("figurine_".Length);
+            if (rest.StartsWith("gs_", StringComparison.Ordinal)) rest = rest.Substring(3);
+            return "figurine_tray_" + rest;
+        }
 
         private static void Touch(string key)
         {
@@ -126,7 +91,7 @@ namespace FigurinePort
                         if (sp != null) UnityEngine.Object.Destroy(sp);
                         if (tex != null) UnityEngine.Object.Destroy(tex);
                     }
-                    catch (System.Exception __ex) { Safe.Warn("CardArt.cs:129", __ex); }
+                    catch (System.Exception __ex) { Safe.Warn("CardArt.cs:Trim", __ex); }
                 }
             }
         }
@@ -135,11 +100,11 @@ namespace FigurinePort
         {
             try
             {
-                var path = Path.Combine(Dir, key + ".png");
-                if (!File.Exists(path)) { _missing.Add(key); return null; }
+                var bytes = ArtPack.GetBytes(TrayKeyOf(key));
+                if (bytes == null) { _missing.Add(key); return null; }
 
                 var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (!tex.LoadImage(File.ReadAllBytes(path)))
+                if (!tex.LoadImage(bytes))
                 {
                     UnityEngine.Object.Destroy(tex);
                     _missing.Add(key);
@@ -154,7 +119,7 @@ namespace FigurinePort
             }
             catch (Exception e)
             {
-                Debug.LogWarning(FigurineMod.LogTag + "卡片高清图加载失败：" + key + " " + e.GetType().Name);
+                Debug.LogWarning(FigurineMod.LogTag + "卡片高清图解码失败：" + key + " " + e.GetType().Name);
                 _missing.Add(key);
                 return null;
             }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -24,7 +24,7 @@ namespace FigurinePort
                 c.isBargainAvailable = true;
                 c.tag = new List<string>();
                 c.clientFaction = StoreClient.FACTION_TOURIST;
-                c.clientIntent = forced ?? StoreClient.ClientIntent.BUY;
+                c.clientIntent = forced ?? CustomerScheduler.RollIntent();
                 bool buySide = c.clientIntent == StoreClient.ClientIntent.BUY || c.clientIntent == StoreClient.ClientIntent.SELLNBUY;
                 c.clientCash = 3000;
                 // 买方/买卖都做：打开 useClientBudget → 原版交易面板会显示「顾客预算」（用户 2026-11-05 要求对齐原版）。
@@ -32,9 +32,7 @@ namespace FigurinePort
                 if (buySide) { try { c.SetBudget(3000); } catch (System.Exception __ex) { Safe.Warn("CustomerMira.cs:26", __ex); } }
                 else c.useClientBudget = false;
 
-                string sp = CustomerSprites.Get(ClientId);
-                c.spriteName = sp;
-                if (!string.IsNullOrEmpty(sp)) c.possibleSprites = new List<string> { sp };
+                CustomerSprites.Setup(c, ClientId);
 
                 if (UnityEngine.Random.value < 0.30f) { try { c.SetVariety(); } catch (System.Exception __ex) { Safe.Warn("CustomerMira.cs:36", __ex); } }   // 旧版：到店随机判定「种类多样」
                 c.clientBuyingTagList = new List<string> { "ART", "LUXURY_ITEM" };
@@ -63,7 +61,7 @@ namespace FigurinePort
 
                 // 卖方 / 买卖都做 都要带货；买卖都做同时也要带钱（上面 SetBudget 已给）
                 bool hasWares = c.clientIntent == StoreClient.ClientIntent.SELL || c.clientIntent == StoreClient.ClientIntent.SELLNBUY;
-                if (hasWares) CustomerSellers.ArmWares(ClientId, false);
+                if (hasWares) CustomerSellers.ArmWares(ClientId, true);   // 统一：9% 混赃物
 
                 try { ModHelper.SetClientSource(c, "figurine.gs"); } catch (System.Exception __ex) { Safe.Warn("CustomerMira.cs:60", __ex); }
                 try { mgr.AddNextClient(c); } catch (System.Exception __ex) { Safe.Warn("AddNextClient", __ex); }   // 必须插队首：clientStack.Add 会排到当天队尾且跳过 TrackClient

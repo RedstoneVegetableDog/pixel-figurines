@@ -14,14 +14,33 @@ namespace FigurinePort
         [HarmonyPostfix]
         private static void Postfix(GameItem __instance, ref long __result)
         {
+            Apply(__instance, ref __result);
+        }
+
+        internal static void Apply(GameItem item, ref long result)
+        {
             try
             {
-                if (__instance == null || __result <= 0) return;
-                int pct = FigurineAuth.PricePercent(__instance);
+                if (item == null || result <= 0) return;
+                int pct = FigurineAuth.PricePercent(item);
                 if (pct < 0 || pct == 100) return;
-                __result = __result * pct / 100;
+                result = result * pct / 100;
             }
-            catch (System.Exception __ex) { Safe.Warn("FigurinePricing.cs:21", __ex); }
+            catch (System.Exception __ex) { Safe.Warn("FigurinePricing.Apply", __ex); }
+        }
+    }
+
+    /// <summary>
+    /// 实际买卖/砍价走 GetNegociatedValue，不是 GetCurrentValue。
+    /// 之前只折算 CurrentValue，导致标签显示赝品降价、成交仍是正品价。
+    /// </summary>
+    [HarmonyPatch(typeof(GameItem), nameof(GameItem.GetNegociatedValue))]
+    internal static class FigurineNegociatedPricingPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(GameItem __instance, ref long __result)
+        {
+            FigurinePricingPatch.Apply(__instance, ref __result);
         }
     }
 }

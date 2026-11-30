@@ -261,6 +261,10 @@ namespace FigurinePort
         public static void MarkChecked(GameItem item)
         {
             SetTag(item, TagChecked, true);
+            // 鉴定完成：未鉴定件从此变成正常可交易物品
+            SetTag(item, TagUnappraised, false);
+            try { item.DisableTag("APPRAISAL_ITEM", true); } catch (System.Exception __ex) { Safe.Warn("FigurineAuth.MarkChecked.AppraisalTag", __ex); }
+            try { item.DisableTag("APPRAISAL_DEFAULT_VALUE", true); } catch (System.Exception __ex) { Safe.Warn("FigurineAuth.MarkChecked.AppraisalValue", __ex); }
             try { item.SyncModifiedState(); } catch (Exception __ex) { Safe.Warn("FigurineAuth.MarkChecked", __ex); }
         }
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -87,6 +87,17 @@ namespace FigurinePort
         {
             if (string.IsNullOrEmpty(identifier)) return null;
             return Table.TryGetValue(identifier, out var p) ? p : null;
+        }
+
+        /// <summary>注册/覆盖一位顾客的拒收台词池（新增顾客用）。</summary>
+        public static void Register(string identifier, Pool pool)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(identifier) || pool == null) return;
+                Table[identifier] = pool;
+            }
+            catch (System.Exception __ex) { Safe.Warn("FigurineRefusals.Register", __ex); }
         }
 
         /// <summary>

@@ -91,6 +91,7 @@ namespace FigurinePort
                 Override("figurine_enthusiast_tourist", CustomerLinesMira.Fill, "米拉");
                 Override("figurine_collector_upper_sell", CustomerLinesBailu.Fill, "白鹭");
                 Override("figurine_pickpocket_1", CustomerLinesQueer.Fill, "雀儿");
+                NewCustomerLines.RegisterAll();
             }
             catch (Exception e)
             {

@@ -28,15 +28,14 @@ namespace FigurinePort
             try { c.AddBasicDialog(); } catch (System.Exception __ex) { Safe.Warn("CustomerSellers.cs:28", __ex); }
             try { BargainLines.ApplyFor(id); } catch (System.Exception __ex) { Safe.Warn("CustomerSellers.cs:29", __ex); }
             c.clientFaction = StoreClient.FACTION_TOURIST;
-            c.clientIntent = forced ?? StoreClient.ClientIntent.SELL;
+            c.clientIntent = forced ?? CustomerScheduler.RollIntent();
             c.clientCash = 0;
             c.useClientBudget = false;
-            c.spriteName = sprite;
-            if (!string.IsNullOrEmpty(sprite)) c.possibleSprites = new List<string> { sprite };
+            CustomerSprites.Setup(c, id);
             // —— 方向收口：只要这一次是「买」侧（BUY / SELLNBUY），就必须有想买的东西和钱，
             //    否则会以买方身份进店、却什么都谈不成（0.8.0 的 CustomerDef 里 白鹭/雀儿 的
             //    BuyingIds 是 null、Cash 是 0，是给她们「只卖」用的；掷到买侧时得补上）。
-            bool willBuy = forced == StoreClient.ClientIntent.BUY || forced == StoreClient.ClientIntent.SELLNBUY;
+            bool willBuy = c.clientIntent == StoreClient.ClientIntent.BUY || c.clientIntent == StoreClient.ClientIntent.SELLNBUY;
             if (willBuy)
             {
                 c.clientBuyingTagList = new List<string> { "ART", "LUXURY_ITEM" };
@@ -62,6 +61,12 @@ namespace FigurinePort
             c.clientBlackIdList = new List<string>();
             c.clientBlackTagList = new List<string>();
 
+            // 统一：所有顾客都有 30% 概率要求种类多样
+            if (UnityEngine.Random.value < 0.30f)
+            {
+                try { c.SetVariety(); } catch (System.Exception __ex) { Safe.Warn("CustomerSellers.Variety", __ex); }
+            }
+
             int voiceMode = c.clientIntent == StoreClient.ClientIntent.SELL ? CustomerVoice.ModeSell
                           : c.clientIntent == StoreClient.ClientIntent.SELLNBUY ? CustomerVoice.ModeBoth
                           : CustomerVoice.ModeBuy;
@@ -83,18 +88,21 @@ namespace FigurinePort
             // SELLNBUY = 买卖都做：既带钱也摆货（对齐原版 GameItem 的判定：
             // 卖侧条件 = SELL || SELLNBUY，买侧条件 = BUY || SELLNBUY）
             bool hasWares = c.clientIntent == StoreClient.ClientIntent.SELL || c.clientIntent == StoreClient.ClientIntent.SELLNBUY;
-            if (hasWares) ArmWares(id, stolen);   // 以前直接 QueueWares → 人还在排队，货就自己出现了
+            if (hasWares) ArmWares(id, true);   // 统一：所有卖方 9% 混赃物
         }
 
         private static bool _wFull;   // 本次摆货遇到放不下，提前收手
-        private static string _armId;
-        private static bool _armStolen;
-        private static bool _armed;
+
+        // 可能同时有多位卖方在队列里，按顾客 id 分开记
+        private static readonly Dictionary<string, bool> _armedWares = new Dictionary<string, bool>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, float> _wareTimers = new Dictionary<string, float>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, bool> _wareStolen = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         /// <summary>登记「这位带了几件货」，等他真的走到窗口再摆（2026-11-05 修「人没到手办到了」）。</summary>
         public static void ArmWares(string id, bool stolen)
         {
-            _armId = id; _armStolen = stolen; _armed = true;
+            if (string.IsNullOrEmpty(id)) return;
+            _armedWares[id] = stolen;
             Debug.Log(FigurineMod.LogTag + "卖方已排队，到店后再摆货：" + id);
         }
 
@@ -103,9 +111,9 @@ namespace FigurinePort
         {
             try
             {
-                if (!_armed || !string.Equals(id, _armId, StringComparison.Ordinal)) return;
-                _armed = false;
-                QueueWares(id, _armStolen);
+                if (string.IsNullOrEmpty(id) || !_armedWares.TryGetValue(id, out var stolen)) return;
+                _armedWares.Remove(id);
+                QueueWares(id, stolen);
             }
             catch (System.Exception __ex) { Safe.Warn("CustomerSellers.OnArrived", __ex); }
         }
@@ -114,10 +122,10 @@ namespace FigurinePort
         {
             try
             {
-                string sp = CustomerSprites.Get(BailuId);
+                string sp = null;
                 AddSeller(BailuId, "白鹭", sp,
                     "白鹭，替人跑腿看行情。\n这件东西，我手上正缺。\n行情我熟，给你个实在价。",
-                    "成交，痛快。", "下次有好货，记得叫我。", false, forced, onlyBuyId, barterTargetId,
+                    "成交，痛快。", "下次有好货，记得叫我。", true, forced, onlyBuyId, barterTargetId,
                     "白鹭，替人跑腿收了一批。\n你看看这几件值多少，\n行情我熟，不会坑你。");
             }
             catch (Exception e) { Debug.LogError(FigurineMod.LogTag + "白鹭异常：" + e.GetType().Name); }
@@ -127,7 +135,7 @@ namespace FigurinePort
         {
             try
             {
-                string sp = CustomerSprites.Get(QueerId);
+                string sp = null;
                 AddSeller(QueerId, "雀儿", sp,
                     "嗨，叫我雀儿！\n这件我相中了，\n你开个价呗？",
                     "诶嘿，成交！", "下回还找你啊！", true, forced, onlyBuyId, barterTargetId,
@@ -138,43 +146,56 @@ namespace FigurinePort
 
         // ───────────── 到店后摆货（0.8.0 的 FlushPendingWares：对话结束就摆，不是成交后才摆） ─────────────
 
-        private static float _waresTimer = -1f;
-        private static string _waresSeller;
-        private static bool _waresStolen;
-
-        /// <summary>卖方到店后延迟 2.5 秒摆货（等他走到柜台前）。</summary>
+        /// <summary>卖方到店后延迟 2.5 秒摆货（等他走到柜台前）。支持同时排多位卖方。</summary>
         public static void QueueWares(string id, bool stolen)
         {
-            _waresSeller = id;
-            _waresStolen = stolen;
-            _waresTimer = 2.5f;
+            if (string.IsNullOrEmpty(id)) return;
+            _wareTimers[id] = 2.5f;
+            _wareStolen[id] = stolen;
             Debug.Log(FigurineMod.LogTag + "卖家到店，2.5 秒后摆货：" + id);
         }
 
         public static void Tick()
         {
+            // 菜单/读档前 PlayerStore 还不存在；没有排队/计时就不要碰它
+            if (_armedWares.Count == 0 && _wareTimers.Count == 0) return;
+
             // 兜底：没收到到店回调，但这位已经站在窗口了 → 立刻开始摆货计时
-            if (_armed)
+            try
             {
-                try
+                var cur = PlayerStore.Instance != null ? PlayerStore.Instance.currentClientInstance : null;
+                var bp = cur != null ? cur.GetClientBlueprint() : null;
+                string cid = bp != null ? bp.identifier : null;
+                if (!string.IsNullOrEmpty(cid) && _armedWares.TryGetValue(cid, out var armedStolen))
                 {
-                    var cur = PlayerStore.Instance != null ? PlayerStore.Instance.currentClientInstance : null;
-                    var bp = cur != null ? cur.GetClientBlueprint() : null;
-                    if (bp != null && string.Equals(bp.identifier, _armId, StringComparison.Ordinal))
-                    {
-                        _armed = false;
-                        QueueWares(_armId, _armStolen);
-                    }
+                    _armedWares.Remove(cid);
+                    QueueWares(cid, armedStolen);
                 }
-                catch (System.Exception __ex) { Safe.Warn("CustomerSellers.TickArrive", __ex); }
             }
-            if (_waresTimer < 0f) return;
-            _waresTimer -= Time.unscaledDeltaTime;
-            if (_waresTimer > 0f) return;
-            _waresTimer = -1f;
-            string id = _waresSeller;
-            _waresSeller = null;
-            if (!string.IsNullOrEmpty(id)) PlaceWares(id, _waresStolen);
+            catch (System.Exception __ex) { Safe.Warn("CustomerSellers.TickArrive", __ex); }
+
+            if (_wareTimers.Count == 0) return;
+            float dt = Time.unscaledDeltaTime;
+            List<string> due = null;
+            foreach (var key in new List<string>(_wareTimers.Keys))
+            {
+                if (!_wareTimers.TryGetValue(key, out var left)) continue;
+                left -= dt;
+                if (left <= 0f)
+                {
+                    _wareTimers.Remove(key);
+                    if (due == null) due = new List<string>();
+                    due.Add(key);
+                }
+                else _wareTimers[key] = left;
+            }
+            if (due == null) return;
+            foreach (var id in due)
+            {
+                bool stolen = _wareStolen.TryGetValue(id, out var st) && st;
+                _wareStolen.Remove(id);
+                PlaceWares(id, stolen);
+            }
         }
 
         /// <summary>摆出 1~4 件手办（雀儿可能带赃物、可能带赝品）。</summary>
@@ -213,9 +234,11 @@ namespace FigurinePort
                         // —— 原来那条「20% 掷赝品」已并入这里，不再单独 MakeFake
                         try { FigurineAuth.Apply(item, FigurineAuth.RollFor(FigurineAuth.Source.CustomerSeller, def.Id)); }
                         catch (System.Exception __ex) { Safe.Warn("CustomerSellers.Auth", __ex); }
-                        if (stolen && UnityEngine.Random.value < 0.28f)
+                        if (UnityEngine.Random.value < 0.09f)
                         {
-                            try { item.EnableTag("STOLEN_TAG", true); } catch (System.Exception __ex) { Safe.Warn("CustomerSellers.cs:151", __ex); }
+                            // 赃物必须同时写 STOLEN_VALUE_INT（热度）；只加 STOLEN_TAG 会让热度=0，
+                        // 永远不被查出、赃物折扣也按最低档算。默认沿用 0.8.0 的 40。
+                        try { StolenHelper.InitStolenItem(item, 40); } catch (System.Exception __ex) { Safe.Warn("CustomerSellers.cs:151", __ex); }
                         }
                         if (PlaceOnCounter(item)) placed++;
                         else

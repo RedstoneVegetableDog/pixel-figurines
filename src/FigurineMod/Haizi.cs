@@ -258,6 +258,14 @@ namespace FigurinePort
                 var ps = PlayerStore.Instance;
                 if (ps == null) return;
                 int giftOk = 0, giftTotal = 0;
+                // 第 1 天先放鉴定手册，避免柜台被其它礼物占满后放不下
+                try
+                {
+                    giftTotal++;
+                    var manual = PaperBookRegistry.SpawnItem("figurine.gs:figurine_manual");
+                    if (manual != null && Placement.TryFront(manual, true)) giftOk++;
+                }
+                catch (System.Exception __ex) { Safe.Warn("Haizi.Manual", __ex); }
                 var card = BuildCard();
                 giftTotal++;
                 if (card != null && Placement.TryFront(card, true)) giftOk++;
@@ -281,7 +289,7 @@ namespace FigurinePort
                 }
                 catch (System.Exception __ex) { Safe.Warn("Haizi.Lens", __ex); }
                 Debug.Log(FigurineMod.LogTag + "海子：第 1 天礼物已放柜台 " + giftOk + "/" + giftTotal
-                    + "（名片+2盲盒+展示柜+放大镜）");
+                    + "（鉴定手册+名片+2盲盒+展示柜+放大镜）");
                 _giftDay = 1;
                 Save();
             }

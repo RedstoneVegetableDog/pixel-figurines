@@ -24,6 +24,7 @@ namespace FigurinePort
                 }
                 else if (cid == Haizi.ClientId) Haizi.OnArrived();
                 else if (cid == CustomerSellers.BailuId || cid == CustomerSellers.QueerId || cid == CustomerMira.ClientId) CustomerSellers.OnArrived(cid);
+                else if (NewCustomers.IsNew(cid)) CustomerSellers.OnArrived(cid);
                 else if (cid == FigurineAppraisal.ClientId) FigurineAppraisal.OnArrived();
             }
             catch (System.Exception __ex) { Safe.Warn("DoroArrivalPatch.cs:27", __ex); }

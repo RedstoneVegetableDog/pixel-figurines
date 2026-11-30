@@ -1,56 +1,23 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace FigurinePort
 {
     /// <summary>
-    /// 鉴定面板自测（调试用）：在 `Mods\FigurinePort\selftest.txt` 存在时，
-    /// 读档后自动跑一遍「造赝品 → 开原生面板 → 勾对 / 勾错」，把每一步写日志。
-    /// 不需要按键、不需要抢焦点 —— 测完把标记文件删掉即可。
+    /// 鉴定面板自测（调试用）：ModData 里 `selftest=1` 时，读档后自动跑一遍
+    /// 「造赝品 → 开原生面板 → 勾对 / 勾错」，把每一步写日志。
+    /// 1.2.9 起不再检测 `selftest.txt`（避免 files 能力）；测完把 ModData 改回 0 即可。
     /// </summary>
     internal static class FigurineSelfTest
     {
-        /// <summary>找 selftest.txt：按模组 manifest 的 ID 定位自己的文件夹（文件夹可以随便改名），
-        /// 找不到再扫 Mods 下任意子目录。</summary>
-        private static string FindMarker()
-        {
-            try
-            {
-                var mods = ModLoader.Mods;
-                if (mods != null)
-                    foreach (var m in mods)
-                    {
-                        if (m == null || m.Manifest == null) continue;
-                        if (m.Manifest.ID != "figurine.gs") continue;
-                        if (string.IsNullOrEmpty(m.FolderPath)) continue;
-                        return Path.Combine(m.FolderPath, "selftest.txt");
-                    }
-            }
-            catch (System.Exception __ex) { Safe.Warn("SelfTest.FindMarker", __ex); }
-            try
-            {
-                var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Mods");
-                if (System.IO.Directory.Exists(dir))
-                    foreach (var d in System.IO.Directory.GetDirectories(dir))
-                    {
-                        var p = Path.Combine(d, "selftest.txt");
-                        if (File.Exists(p)) return p;
-                    }
-            }
-            catch (System.Exception __ex) { Safe.Warn("SelfTest.FindMarker.Scan", __ex); }
-            return null;
-        }
-
         public static void RunIfRequested()
         {
             try
             {
-                string path = FindMarker();
-                if (path == null || !File.Exists(path)) return;
-                Debug.Log(FigurineMod.LogTag + "鉴定自测：检测到 " + path);
+                if (ModData.Get("selftest") != "1") return;
+                Debug.Log(FigurineMod.LogTag + "鉴定自测：ModData selftest=1，开始");
                 Run();
             }
             catch (Exception e) { Debug.LogWarning(FigurineMod.LogTag + "鉴定自测入口失败：" + e.GetType().Name); }

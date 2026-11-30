@@ -44,7 +44,7 @@ namespace FigurinePort
                     catch (System.Exception __ex) { Safe.Warn("RefusalVeto.Haizi", __ex); }
                     return;
                 }
-                if (cid != CustomerMira.ClientId && cid != CustomerSellers.BailuId && cid != CustomerSellers.QueerId) return;
+                if (cid != CustomerMira.ClientId && cid != CustomerSellers.BailuId && cid != CustomerSellers.QueerId && !NewCustomers.IsNew(cid)) return;
 
                 var hits = new List<FigurineRefusals.Reason>();
                 try { if (bp.isRequireVariety && bp.IsItemInVarietyList(__0)) hits.Add(FigurineRefusals.Reason.Duplicate); } catch (System.Exception __ex) { Safe.Warn("RefusalVeto.cs:40", __ex); }

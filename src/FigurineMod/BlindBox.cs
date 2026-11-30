@@ -180,8 +180,8 @@ namespace FigurinePort
                 item.SetSpriteAndShapeFromMod("figurine.gs", SpriteKeyOf(id));
                 try
                 {
-                    var sb = new GridShapeBuilder(4, 3);
-                    sb.SetDataFill(4, 3, 1);
+                    var sb = new GridShapeBuilder(4, 2);
+                    sb.SetDataFill(4, 2, 1);
                     item.SetShape(sb.Build());
                 }
                 catch (System.Exception __ex) { Safe.Warn("BlindBox.cs:178", __ex); }
@@ -206,7 +206,7 @@ namespace FigurinePort
                 item.unitValue = 30;
                 item.unitBaseValue = 30;
                 item.SetSpriteAndShapeFromMod("figurine.gs", EmptySprite);
-                try { var sb = new GridShapeBuilder(4, 3); sb.SetDataFill(4, 3, 1); item.SetShape(sb.Build()); } catch (System.Exception __ex) { Safe.Warn("BlindBox.cs:198", __ex); }
+                try { var sb = new GridShapeBuilder(4, 2); sb.SetDataFill(4, 2, 1); item.SetShape(sb.Build()); } catch (System.Exception __ex) { Safe.Warn("BlindBox.cs:198", __ex); }
                 try { GeneralHelper.SetItemOwned(item, true); } catch (System.Exception __ex) { Safe.Warn("BlindBox.cs:199", __ex); }
                 try { item.EnableTag(TagOpened, true); } catch { }
                 try { item.SetGameItemType("MATERIAL"); item.SetGameItemType("JUNK"); } catch (System.Exception __ex) { Safe.Warn("BlindBox.cs:200", __ex); }

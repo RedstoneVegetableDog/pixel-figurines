@@ -440,32 +440,9 @@ namespace FigurinePort
     }
 
     /// <summary>
-    /// 未鉴定手办**不可购买**（用户 2026-11-04 定）：它们只用于「估价」，估完由顾客带走。
-    /// 原版买货列表来自 `GetNonOwnedBackInvItems()`，这里把未鉴定件从列表里摘掉。
+    /// 未鉴定手办允许正常买卖（用户 2026-11-21 定）。
+    /// 之前这里会把未鉴定件从原版买货列表摘掉；现在不再拦截。
     /// </summary>
-    [HarmonyPatch(typeof(NegociationUIManager), "GetNonOwnedBackInvItems")]
-    internal static class FigurineNotSellablePatch
-    {
-        private static int _lastRemoved = -1;
-
-        [HarmonyPostfix]
-        private static void Postfix(ref System.Collections.Generic.List<GameItem> __result)
-        {
-            try
-            {
-                if (__result == null || __result.Count == 0) { _lastRemoved = 0; return; }
-                int removed = __result.RemoveAll(it => it != null && FigurineAuth.IsUnappraised(it));
-                // 这个方法每 0.2 秒被 RefreshNow 调一次，只在「摘掉的件数变化」时打日志，避免刷屏
-                if (removed != _lastRemoved)
-                {
-                    _lastRemoved = removed;
-                    if (removed > 0)
-                        Debug.Log(FigurineMod.LogTag + "未鉴定手办不可购买：已从买货列表摘掉 " + removed + " 件");
-                }
-            }
-            catch (Exception __ex) { Safe.Warn("FigurineNotSellable.Postfix", __ex); }
-        }
-    }
 
     /// <summary>
     /// 吞掉「虚空对白」：手办估价成功后原版会弹一条顾客应答（`appraisal_accept_*`），

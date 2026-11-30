@@ -16,6 +16,12 @@
   </PropertyGroup>
   -->
   <ItemGroup>
+    <!-- 立绘：由 tools\pack_art.ps1 输出到 art\，每张 PNG 单独内嵌（扫描器只认 PNG/JPEG 等白名单格式，自定义二进制包会被 opaque-resource 硬拦）。 -->
+    <EmbeddedResource Include="art\*.png">
+      <LogicalName>FigurineMod.Art.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\Probably Stolen_Data\Managed\Assembly-CSharp.dll</HintPath></Reference>
     <Reference Include="UnityEngine"><HintPath>$(GameDir)\Probably Stolen_Data\Managed\UnityEngine.dll</HintPath></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\Probably Stolen_Data\Managed\UnityEngine.CoreModule.dll</HintPath></Reference>

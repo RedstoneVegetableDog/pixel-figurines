@@ -45,6 +45,9 @@ namespace FigurinePort
                 ModHook.OnGameLoadedEarly += EnsureDirectoryFallback;
                 ModHook.OnGameLoadedNormal += OnGameLoaded;
                 ModHook.OnGameLoadedLate += OnGameLoadedLate;
+#if LORE_DUMP
+                ModHook.OnGameLoadedLate += LoreDump.Run;
+#endif
                 ModHook.OnCreateTooltipLate += OnTooltip;
                 try { LootInjection.Install(); } catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:42", __ex); }
                 try { FigurineEvents.EnsureRegistered(); } catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:43", __ex); }
@@ -68,6 +71,7 @@ namespace FigurinePort
                 EnsureDirectory();
                 // 三态掷骰自检（纯数学，启动即打，不等读档）
                 try { FigurineAuth.SelfCheck(); } catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:61", __ex); }
+                try { PaperManualActions.Install(); } catch (System.Exception __ex) { Safe.Warn("ModEntry.PaperManual", __ex); }
                 // 宿主加载器会自动应用 [HarmonyPatch]（日志 Harmony: N method(s) patched），这里不再手动 PatchAll
                 Debug.Log(LogTag + "OnEnable 完成");
             }
@@ -417,6 +421,7 @@ namespace FigurinePort
                 try { InspectableHelper.InitInspectableItem(item); }
                 catch { try { item.EnableTag("INSPECTABLE_TAG", true); } catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:309", __ex); } }
                 try { item.SetGameItemType("ART"); } catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:310", __ex); }
+                try { item.SetGameItemType(FigurineEvents.PriceTag); } catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:311b", __ex); }
                 if (def.Star >= 4) { try { item.SetGameItemType("LUXURY_ITEM"); } catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:311", __ex); } }
 
                 return item;
@@ -520,11 +525,32 @@ namespace FigurinePort
                     if (string.IsNullOrEmpty(def.Id) || def.Value <= 0) continue;
                     try
                     {
-                        if (it.unitValue == def.Value && it.unitBaseValue == def.Value) continue;
-                        it.unitValue = def.Value;
-                        it.unitBaseValue = def.Value;
-                        it.SyncModifiedState();
-                        n++;
+                        bool changed = false;
+                        if (it.unitValue != def.Value || it.unitBaseValue != def.Value)
+                        {
+                            it.unitValue = def.Value;
+                            it.unitBaseValue = def.Value;
+                            changed = true;
+                        }
+                        // 旧存档没有 figurine_gs_item 类型时，报纸价格事件不会命中
+                        if (!it.HaveType(FigurineEvents.PriceTag))
+                        {
+                            it.SetGameItemType(FigurineEvents.PriceTag);
+                            changed = true;
+                        }
+                        // 旧版鉴定完成后没有清未鉴定 tag，导致已鉴定件一直不可交易
+                        if (it.IsTag(FigurineAuth.TagChecked) && it.IsTag(FigurineAuth.TagUnappraised))
+                        {
+                            it.DisableTag(FigurineAuth.TagUnappraised, true);
+                            it.DisableTag("APPRAISAL_ITEM", true);
+                            it.DisableTag("APPRAISAL_DEFAULT_VALUE", true);
+                            changed = true;
+                        }
+                        if (changed)
+                        {
+                            it.SyncModifiedState();
+                            n++;
+                        }
                     }
                     catch (System.Exception __ex) { Safe.Warn("ModEntry.cs:388", __ex); }
                 }

@@ -2,7 +2,7 @@
 
 《深空当铺 / Probably Stolen》的像素手办模组：把 276 位像素手办、盲盒、鉴定、收藏和交易塞进你的当铺。
 
-> 当前版本：**v1.1.1** ｜ 模组 ID：`figurine.gs` ｜ 工坊 ID：`3833497202`
+> 当前版本：**v1.2.6** ｜ 模组 ID：`figurine.gs` ｜ 工坊 ID：`3833497202`
 > 游戏版本：`0.46D`（实测 `VERSION 100-REV13`）
 
 ## 这是什么
@@ -62,8 +62,10 @@ manifest.xml          模组清单（src/FigurineMod/ 下）
 
 ## 兼容性说明
 
-- v1.1.1 已移除全部外部反射（`reflection-external`），manifest 只声明 `files`，兼容新版 ModLoader 的能力扫描。
-- 高清卡片图（`Big\`）按需读盘，所以需要 `files` 能力。
+- v1.1.1 已移除全部外部反射（`reflection-external`）。
+- v1.2.9 起 manifest 的 `<Capabilities />` 为空：立绘改为随 DLL 内嵌（`src/FigurineMod/art/` 下的 PNG 作为 EmbeddedResource），运行时只读程序集资源，不再读写本机文件；顾客立绘配置改存存档 ModData；也不再使用 `ScreenCapture` 截屏。因此不再声明 `files`，不会被「使用文件/网络且未经开发者验证」的工坊模组策略拦下。
+- 立绘素材由 `tools/pack_art.ps1` 从 `Tray/` 批量缩到 256 并输出到 `art/`；改图后重跑脚本再构建。
+- 注意：内嵌资源必须是 PNG/JPEG 等扫描器白名单格式；自定义二进制包会被判 `opaque-resource` 硬拒。
 - 模组与其它 Mod 的兼容性以实测为准；遇到冲突请带 `Player.log` 反馈。
 
 ## 开源协议

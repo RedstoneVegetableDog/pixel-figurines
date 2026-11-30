@@ -6,9 +6,10 @@ using UnityEngine;
 namespace FigurinePort
 {
     /// <summary>
-    /// 顾客立绘下移 16 **屏幕像素**（用户 2026-11-02 要求）。
+    /// 顾客立绘下移（屏幕像素）。
     ///
-    /// 作用对象：DORO / 米拉 / 雀儿 / 白鹭（`doro_courier` + `cust_{mila,queer,bailu}_N`）。
+    /// 作用对象：8 位模组顾客（`cust_mila/queer/bailu/arlene/chenxi/isabella/yukiko/weixin_*`），
+    /// 以及 DORO（`doro_courier`，单独保持 48px）。
     ///
     /// 为什么要这么绕：
     ///   · 立绘是 `StoreClientMono.image`（**SpriteRenderer**，世界空间），
@@ -18,13 +19,21 @@ namespace FigurinePort
     ///   · 所以改成**换一张 pivot 下移过的 Sprite 副本**：SpriteRenderer 以 pivot 对准 transform 原点，
     ///     pivot.y 变大 → 画面整体下移，且不受 Tween 影响。
     ///
-    /// 16 屏幕像素 → 世界单位：`16 * (2 * camera.orthographicSize / Screen.height)`，
+    /// 屏幕像素 → 世界单位：`px * (2 * camera.orthographicSize / Screen.height)`，
     /// 再换算成 pivot 比例（除以立绘自身世界高度）。相机或缩放变了会按新值重算。
     /// </summary>
     internal static class PortraitOffset
     {
-        /// <summary>下移量（屏幕像素）。先按 16px 落地，用户看过之后要求再+32 → 合计 48。</summary>
-        public const float DownPixels = 48f;
+        /// <summary>8 位模组顾客统一下移 120 屏幕像素。</summary>
+        public const float CustomerDownPixels = 120f;
+
+        /// <summary>DORO 不参与这次调整，保持 48px。</summary>
+        public const float DoroDownPixels = 48f;
+
+        private static float DownFor(string key)
+        {
+            return string.Equals(key, "doro_courier", StringComparison.Ordinal) ? DoroDownPixels : CustomerDownPixels;
+        }
 
         private static string _lastKey;
         private static readonly Dictionary<string, Sprite> _cache = new Dictionary<string, Sprite>(StringComparer.Ordinal);
@@ -35,6 +44,7 @@ namespace FigurinePort
         {
             if (string.IsNullOrEmpty(key)) return false;
             if (key == "doro_courier") return true;
+            if (NewCustomers.IsNewPortraitKey(key)) return true;
             return key.StartsWith("cust_mila_", StringComparison.Ordinal)
                 || key.StartsWith("cust_queer_", StringComparison.Ordinal)
                 || key.StartsWith("cust_bailu_", StringComparison.Ordinal);
@@ -92,16 +102,19 @@ namespace FigurinePort
                 float pivotNormX = src.pivot.x / x;
                 float pivotNormY = src.pivot.y / y;
 
-                // 16 屏幕像素 = 16 / pxPerWorld 世界单位；换算成 pivot 比例（相对立绘世界高度）
-                float worldShift = DownPixels / pxPerWorld;
+                // 屏幕像素 = px / pxPerWorld 世界单位；换算成 pivot 比例（相对立绘世界高度）
+                float worldShift = DownFor(key) / pxPerWorld;
                 float spriteWorldH = y / Mathf.Max(1f, src.pixelsPerUnit);
-                float dNorm = Mathf.Clamp(worldShift / Mathf.Max(0.0001f, spriteWorldH), 0f, 0.25f);
+                // 120px 会超过立绘高度的 1/4，旧上限 0.25 会把实际位移压到约 60px；
+                // 这里放宽到 1，pivot 最多落到立绘底边。
+                float dNorm = Mathf.Clamp(worldShift / Mathf.Max(0.0001f, spriteWorldH), 0f, 1f);
 
-                float py = Mathf.Clamp01(pivotNormY + dNorm);
+                // 120px 需要 pivot 略低于立绘底边（>1）；放宽到 1.2，避免被 Clamp01 压回约 114px
+                float py = Mathf.Clamp(pivotNormY + dNorm, 0f, 1.2f);
                 var sp = Sprite.Create(src.texture, src.rect, new Vector2(pivotNormX, py), src.pixelsPerUnit);
-                sp.name = key + "_down16";
+                sp.name = key + "_down" + Mathf.RoundToInt(DownFor(key));
                 _cache[key] = sp;
-                Debug.Log(FigurineMod.LogTag + $"立绘下移 16px：{key} pivot(归一) {pivotNormY:0.000} → {py:0.000}  dNorm={dNorm:0.000}");
+                Debug.Log(FigurineMod.LogTag + $"立绘下移 {DownFor(key):0}px：{key} pivot(归一) {pivotNormY:0.000} → {py:0.000}  dNorm={dNorm:0.000}");
                 return sp;
             }
             catch (Exception e)
