@@ -100,7 +100,9 @@ namespace FigurinePort
         {
             try
             {
-                var bytes = ArtPack.GetBytes(TrayKeyOf(key));
+                // 优先用 Big\\ 原图（256×256，卡片构图），没有再用托盘图 key。
+                var bytes = ArtPack.GetBytes(key);
+                if (bytes == null) bytes = ArtPack.GetBytes(TrayKeyOf(key));
                 if (bytes == null) { _missing.Add(key); return null; }
 
                 var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);

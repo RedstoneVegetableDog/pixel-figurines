@@ -19,8 +19,9 @@ namespace FigurinePort
         public const float DefaultOffsetY = -0.35f;
         public const float DefaultLayerOffset = -1f;
 
-        /// <summary>1.2.9 起配置存进存档 ModData（ModHelper），不再写模组目录里的 txt，避免 files 能力。</summary>
-        private const string ConfigKey = "customerPortrait.ini";
+        /// <summary>1.2.9 起配置存进存档 ModData（ModHelper），不再写模组目录里的 txt，避免 files 能力。
+        /// 1.2.10 换 key：忽略 1.2.9 那次错误写出的 1.5 倍默认值，回到作者调好的内置参数。</summary>
+        private const string ConfigKey = "customerPortrait.v2.ini";
 
         public sealed class PortraitSettings
         {
@@ -102,9 +103,58 @@ namespace FigurinePort
             if (!_settings.TryGetValue(key, out s) || s == null)
             {
                 s = new PortraitSettings();
+                ApplyTunedDefaults(s, key);
                 _settings[key] = s;
             }
             return s;
+        }
+
+        /// <summary>
+        /// 作者原本用 CustomerPortrait.txt 调好的逐张参数（scale/offset/layer/locked）。
+        /// 1.2.9 把配置搬进 ModData 后旧 txt 不读了，这里把原值写成内置默认，保证观感不变。
+        /// </summary>
+        private static void ApplyTunedDefaults(PortraitSettings s, string key)
+        {
+            s.Scale = DefaultScale;
+            s.OffsetX = DefaultOffsetX;
+            s.OffsetY = DefaultOffsetY;
+            s.LayerOffset = DefaultLayerOffset;
+            s.Locked = false;
+            s.PositionLocked = false;
+            switch (key)
+            {
+                case "cust_mila_hi_1":
+                case "cust_mila_hi_2":
+                    s.Scale = 0.16f; s.OffsetY = 4.1f; s.LayerOffset = -1f; break;
+                case "cust_mila_hi_3":
+                case "cust_mila_hi_4":
+                    s.Scale = 0.16f; s.OffsetY = 4.1f; s.LayerOffset = -1f; s.Locked = true; s.PositionLocked = true; break;
+                case "cust_bailu_hi_1":
+                case "cust_bailu_hi_3":
+                    s.Scale = 0.16f; s.OffsetY = 5.05f; s.LayerOffset = -1f; break;
+                case "cust_bailu_hi_2":
+                    s.Scale = 0.16f; s.OffsetY = 5.05f; s.LayerOffset = -1f; s.Locked = true; break;
+                case "cust_bailu_hi_4":
+                    s.Scale = 0.15f; s.OffsetY = 5.1f; s.LayerOffset = -1f; break;
+                case "cust_queer_hi_1":
+                    s.Scale = 0.16f; s.OffsetY = 4f; s.LayerOffset = -1f; break;
+                case "cust_queer_hi_2":
+                    s.Scale = 0.17f; s.OffsetY = 4.2f; s.LayerOffset = -2f; s.PositionLocked = true; break;
+                case "cust_queer_hi_3":
+                    s.Scale = 0.17f; s.OffsetY = 4.05f; s.LayerOffset = -1f; s.Locked = true; break;
+                case "cust_queer_hi_4":
+                    s.Scale = 0.165f; s.OffsetY = 3.575f; s.LayerOffset = -2f; s.Locked = true; break;
+                case "cust_arlene_hi_1":
+                    s.Scale = 0.2f; s.OffsetY = 3.7f; s.LayerOffset = -1f; s.PositionLocked = true; break;
+                case "cust_chenxi_hi_1":
+                    s.Scale = 0.21f; s.OffsetY = 3.5f; s.LayerOffset = -1f; s.PositionLocked = true; break;
+                case "cust_isabella_hi_1":
+                    s.Scale = 0.22f; s.OffsetY = 3.65f; s.LayerOffset = -1f; break;
+                case "cust_yukiko_hi_1":
+                    s.Scale = 0.225f; s.OffsetY = 3.45f; s.LayerOffset = -1f; s.Locked = true; s.PositionLocked = true; break;
+                case "cust_weixin_hi_1":
+                    s.Scale = 0.225f; s.OffsetY = 3.45f; s.LayerOffset = -1f; break;
+            }
         }
 
         /// <summary>面板打开前必须先读盘，避免面板先显示默认值、随后又把默认值写回去。</summary>
@@ -125,7 +175,10 @@ namespace FigurinePort
 
         public static void ResetConfig(string key)
         {
-            SetConfig(key, DefaultScale, DefaultOffsetX, DefaultOffsetY, DefaultLayerOffset, true);
+            var s = GetSettings(key);
+            ApplyTunedDefaults(s, key);
+            _settings[key] = s;
+            SaveConfig();
         }
 
         public static void SetLocked(string key, bool locked)

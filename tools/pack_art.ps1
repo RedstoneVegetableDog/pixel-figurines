@@ -5,7 +5,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$Source,
     [Parameter(Mandatory = $true)][string]$Out,
-    [int]$MaxSize = 256
+    [int]$MaxSize = 256,
+    # 原尺寸直接复制的素材目录（如 Big\，256×256 卡片用），不缩放
+    [string]$ExtraSource = ""
 )
 
 Add-Type -AssemblyName System.Drawing
@@ -45,6 +47,16 @@ foreach ($f in $files) {
     }
     finally { $img.Dispose() }
     if (($i % 50) -eq 0) { Write-Host ("  {0}/{1}" -f $i, $files.Count) }
+}
+
+if ($ExtraSource -ne "" -and (Test-Path $ExtraSource)) {
+    $extra = Get-ChildItem $ExtraSource -File -Filter *.png | Sort-Object FullName
+    Write-Host ("copying {0} originals from {1}" -f $extra.Count, $ExtraSource)
+    foreach ($f in $extra) {
+        $dst = Join-Path $Out ($f.BaseName + ".png")
+        if (Test-Path $dst) { throw ("duplicate key: " + $f.BaseName) }
+        Copy-Item $f.FullName $dst
+    }
 }
 
 $sum = (Get-ChildItem $Out -File | Measure-Object Length -Sum).Sum
