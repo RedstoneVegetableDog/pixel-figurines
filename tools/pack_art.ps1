@@ -29,6 +29,14 @@ foreach ($f in $files) {
     try {
         $w = $img.Width
         $h = $img.Height
+        # 尺寸没超上限：原样拷贝，保证与作者原图逐像素一致
+        if ($w -le $MaxSize -and $h -le $MaxSize) {
+            $img.Dispose()
+            $img = $null
+            Copy-Item $f.FullName $dst
+            if (($i % 50) -eq 0) { Write-Host ("  {0}/{1}" -f $i, $files.Count) }
+            continue
+        }
         if ($w -gt $MaxSize -or $h -gt $MaxSize) {
             $k = [Math]::Min($MaxSize / $w, $MaxSize / $h)
             $w = [int][Math]::Round($img.Width * $k)
@@ -45,7 +53,7 @@ foreach ($f in $files) {
         $bmp.Save($dst, [System.Drawing.Imaging.ImageFormat]::Png)
         $bmp.Dispose()
     }
-    finally { $img.Dispose() }
+    finally { if ($null -ne $img) { $img.Dispose() } }
     if (($i % 50) -eq 0) { Write-Host ("  {0}/{1}" -f $i, $files.Count) }
 }
 

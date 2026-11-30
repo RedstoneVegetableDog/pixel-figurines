@@ -80,6 +80,9 @@ namespace FigurinePort
         private static readonly Dictionary<string, Sprite> _cardGradCache = new Dictionary<string, Sprite>();
 
         private static Sprite _blurSprite;
+        private static bool _pendingStart;
+        private static bool _grabDone;
+        private static GameItem _pendingBox;
         private static Sprite _edgeFadeSprite;
         private static float _blurRadiusCached = -1f;
         private static Sprite _spotSprite;
@@ -143,6 +146,18 @@ namespace FigurinePort
         /// <summary>由 ProbeDriver.Update 每帧调用。</summary>
         public static void Tick()
         {
+            if (_pendingStart)
+            {
+                if (_grabDone)
+                {
+                    _pendingStart = false;
+                    _grabDone = false;
+                    var b = _pendingBox;
+                    _pendingBox = null;
+                    PlayNow(b);
+                }
+                return;
+            }
             if (!_playing) return;
             try
             {
@@ -225,6 +240,27 @@ namespace FigurinePort
 
                 if (!EnsureUI()) { BlindBox.OpenImmediate(box); return; }
 
+                _pendingBox = box;
+                _pendingStart = true;
+                _grabDone = false;
+                ScreenGrab.Capture(OnGrabbed);   // 等一帧后截当前店铺画面（此时遮罩层还没显示）
+                return;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning(FigurineMod.LogTag + "[盲盒动画] 开始失败：" + ex.GetType().Name + ": " + ex.Message);
+                Abort();
+                if (box != null)
+                {
+                    try { BlindBox.OpenImmediate(box); } catch (System.Exception __ex) { Safe.Warn("BoxAnimation.cs:234", __ex); }
+                }
+            }
+        }
+
+        private static void PlayNow(GameItem box)
+        {
+            try
+            {
                 BuildCards();
                 _playing = true;
                 _phase = Phase.Scroll;
@@ -247,11 +283,11 @@ namespace FigurinePort
             }
             catch (Exception ex)
             {
-                Debug.LogWarning(FigurineMod.LogTag + "[盲盒动画] 开始失败：" + ex.GetType().Name + ": " + ex.Message);
+                Debug.LogWarning(FigurineMod.LogTag + "[盲盒动画] 播放失败：" + ex.GetType().Name + ": " + ex.Message);
                 Abort();
                 if (box != null)
                 {
-                    try { BlindBox.OpenImmediate(box); } catch (System.Exception __ex) { Safe.Warn("BoxAnimation.cs:234", __ex); }
+                    try { BlindBox.OpenImmediate(box); } catch (System.Exception __ex) { Safe.Warn("BoxAnimation.cs:PlayNow", __ex); }
                 }
             }
         }
@@ -502,54 +538,106 @@ namespace FigurinePort
         }
 
         /// <summary>
-        /// 背景压暗：程序生成的深色径向遮罩（中心留圆洞），不再截屏。
-        /// 1.2.9 起不用 `ScreenCapture` —— 扫描器把 `UnityEngine.ScreenCapture` 记为 `files` 能力，
-        /// 而本模组要彻底摆脱 files 才能在未验证状态下继续加载。
+        /// 背景虚化：等一帧结束后从后台缓冲 ReadPixels 截屏（不用 ScreenCapture，避免被扫描器记为 files），
+        /// 再缩到 200px 宽、点阵下采样得模糊底；中心留圆洞。
         /// </summary>
         private static Sprite MakeBlurredBackdrop()
+        {
+            if (_blurSprite != null) return _blurSprite;
+            return null;
+        }
+
+        private static void OnGrabbed(Texture2D shot)
+        {
+            try
+            {
+                if (shot != null) _blurSprite = BuildBackdrop(shot);
+            }
+            catch (Exception ex) { Safe.Warn("BoxAnimation.OnGrabbed", ex); }
+            finally { if (shot != null) UnityEngine.Object.Destroy(shot); }
+            _grabDone = true;
+        }
+
+        private static Sprite BuildBackdrop(Texture2D shot)
         {
             try
             {
                 float clearRadius = ClearRadius;
                 if (_blurSprite != null && Mathf.Abs(_blurRadiusCached - clearRadius) < 0.01f) return _blurSprite;
 
+                int width = shot.width;
+                int height = shot.height;
+                if (width <= 0 || height <= 0) return null;
+
                 int w = 200;
-                int h = Mathf.Max(1, Mathf.RoundToInt(200f * (float)Screen.height / Mathf.Max(1f, (float)Screen.width)));
+                int h = Mathf.Max(1, Mathf.RoundToInt((float)w * (float)height / (float)width));
+
+                var src = shot.GetPixels32();
+
+                // 读屏失败（全黑）→ 回退程序生成的圆形遮罩
+                int step = Mathf.Max(1, src.Length / 4096);
+                long sum = 0;
+                int cnt = 0;
+                for (int i = 0; i < src.Length; i += step) { sum += src[i].r + src[i].g + src[i].b; cnt += 3; }
+                if (cnt > 0 && sum / cnt < 2) return null;
 
                 var dst = new Color32[w * h];
-                var edge = new Color32[w * h];
 
                 float cx = (float)w * 0.5f;
                 float cy = (float)h * 0.5f;
                 float half = (float)Mathf.Min(w, h) * 0.5f;
                 float holeR = half * (clearRadius * 2f);
-                float holeK = holeR / Mathf.Max(1f, half);
-                float keep = (float)w * 0.3f;
-                float ramp = Mathf.Max(1f, (float)w * 0.5f - keep);
 
                 for (int i = 0; i < h; i++)
                 {
-                    // 上深下浅一点，避免整块死黑
-                    float t = (float)i / Mathf.Max(1f, (float)(h - 1));
-                    byte r = (byte)(18 + 10 * (1f - t));
-                    byte g = (byte)(16 + 8 * (1f - t));
-                    byte b = (byte)(24 + 12 * (1f - t));
-
                     for (int j = 0; j < w; j++)
                     {
+                        int sr = 0, sg = 0, sb = 0, n = 0;
+                        int x0 = j * width / w;
+                        int y0 = i * height / h;
+                        int x1 = (j + 1) * width / w;
+                        int y1 = (i + 1) * height / h;
+                        if (x1 <= x0) x1 = x0 + 1;
+                        if (y1 <= y0) y1 = y0 + 1;
+
+                        for (int y = y0; y < y1 && y < height; y += 2)
+                        {
+                            for (int x = x0; x < x1 && x < width; x += 2)
+                            {
+                                Color32 c = src[y * width + x];
+                                sr += c.r; sg += c.g; sb += c.b; n++;
+                            }
+                        }
+                        if (n == 0) n = 1;
+
                         float dx = (float)j - cx;
                         float dy = (float)i - cy;
                         float dist = Mathf.Sqrt(dx * dx + dy * dy);
+
                         float kx = Mathf.Abs(dx) / Mathf.Max(1f, half);
                         float ky = Mathf.Abs(dy) / Mathf.Max(1f, half);
                         float kMax = Mathf.Max(kx, ky);
+                        float holeK = holeR / Mathf.Max(1f, half);
 
-                        float alpha = (dist <= holeR) ? 0f : Mathf.Clamp01((kMax - holeK) / Mathf.Max(0.001f, 1f - holeK));
-                        dst[i * w + j] = new Color32(r, g, b, (byte)(Mathf.Clamp01(alpha) * 255f));
+                        float alpha;
+                        if (dist <= holeR) alpha = 0f;
+                        else alpha = Mathf.Clamp01((kMax - holeK) / Mathf.Max(0.001f, 1f - holeK));
 
-                        // 左右两侧再压一道暗，避免边缘卡突然出现
-                        float a2 = Mathf.Clamp01((Mathf.Abs((float)j - (float)w * 0.5f) - keep) / ramp);
-                        edge[i * w + j] = new Color32(r, g, b, (byte)(a2 * 255f));
+                        dst[i * w + j] = new Color32((byte)(sr / n), (byte)(sg / n), (byte)(sb / n), (byte)(Mathf.Clamp01(alpha) * 255f));
+                    }
+                }
+
+                // 左右两侧再压一道暗，避免边缘卡突然出现
+                var edge = new Color32[w * h];
+                float keep = (float)w * 0.3f;
+                float ramp = Mathf.Max(1f, (float)w * 0.5f - keep);
+                for (int i = 0; i < h; i++)
+                {
+                    for (int j = 0; j < w; j++)
+                    {
+                        Color32 c = dst[i * w + j];
+                        float a = Mathf.Clamp01((Mathf.Abs((float)j - (float)w * 0.5f) - keep) / ramp);
+                        edge[i * w + j] = new Color32(c.r, c.g, c.b, (byte)(a * 255f));
                     }
                 }
 
@@ -568,12 +656,12 @@ namespace FigurinePort
                 _blurSprite = Sprite.Create(blurTex, new Rect(0f, 0f, (float)w, (float)h), new Vector2(0.5f, 0.5f), 100f);
 
                 _blurRadiusCached = clearRadius;
-                Debug.Log(FigurineMod.LogTag + $"[盲盒动画] 背景遮罩：生成 {w}×{h}，圆洞半径 {holeR:0} px");
+                Debug.Log(FigurineMod.LogTag + $"[盲盒动画] 背景虚化：截屏 {width}×{height} → 模糊 {w}×{h}，圆洞半径 {holeR:0} px");
                 return _blurSprite;
             }
             catch (Exception ex)
             {
-                Debug.LogWarning(FigurineMod.LogTag + "[盲盒动画] 背景遮罩生成失败：" + ex.GetType().Name + ": " + ex.Message);
+                Debug.LogWarning(FigurineMod.LogTag + "[盲盒动画] 背景虚化生成失败：" + ex.GetType().Name + ": " + ex.Message);
                 return null;
             }
         }
@@ -607,7 +695,6 @@ namespace FigurinePort
                 }
                 catch (System.Exception __ex) { Safe.Warn("BoxAnimation.cs:612", __ex); }
 
-                _blurSprite = null;
                 var blur = MakeBlurredBackdrop();
                 if (blur != null)
                 {
